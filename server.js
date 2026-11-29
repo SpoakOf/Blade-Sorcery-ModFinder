@@ -44,7 +44,45 @@ function normalizeMod(mod, source) {
   };
 }
 
+async function searchNexus(query) {
+  const apiKey = process.env.NEXUS_API_KEY;
 
+  if (!apiKey) {
+    throw new Error("Nexus API key is missing.");
+  }
+
+  const url = new URL(
+    "https://api.nexusmods.com/v1/games/bladeandsorcery/mods.json"
+  );
+
+  url.searchParams.set("name", query);
+
+  const response = await fetch(url, {
+    headers: {
+      apikey: apiKey,
+      Accept: "application/json"
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(`Nexus Mods returned HTTP ${response.status}`);
+  }
+
+  const mods = await response.json();
+
+  return mods.map(mod => ({
+    id: `nexus-${mod.mod_id}`,
+    title: mod.name || "Untitled mod",
+    description: mod.summary || mod.description || "",
+    source: "Nexus Mods",
+    url: `https://www.nexusmods.com/bladeandsorcery/mods/${mod.mod_id}`,
+    downloads: Number(mod.mod_downloads || 0),
+    updatedAt: mod.updated_timestamp
+      ? new Date(mod.updated_timestamp * 1000).toISOString()
+      : null,
+    compatibility: "unverified"
+  }));
+}
 async function searchModio(query) {
   const apiKey = process.env.MODIO_API_KEY;
   const baseUrl = process.env.MODIO_API_BASE_URL;
