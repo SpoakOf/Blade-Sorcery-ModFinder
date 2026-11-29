@@ -83,6 +83,44 @@ async function searchModio(query) {
   }));
 }
 
+app.get("/api/modio/game", async (req, res) => {
+  try {
+    const baseUrl = process.env.MODIO_API_BASE_URL;
+    const apiKey = process.env.MODIO_API_KEY;
+
+    if (!baseUrl || !apiKey) {
+      return res.status(400).json({
+        error: "Mod.io API settings are missing."
+      });
+    }
+
+    const url = new URL(
+      `${baseUrl.replace(/\/+$/, "")}/games`
+    );
+
+    url.searchParams.set("api_key", apiKey);
+    url.searchParams.set("_q", "Blade & Sorcery");
+
+    const response = await fetch(url);
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error("Mod.io game lookup failed.");
+    }
+
+    const games = data.data || [];
+
+    res.json({
+      games: games.map(game => ({
+        id: game.id,
+        name: game.name
+      }))
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.get("/api/search", async (req, res) => {
   const query = String(req.query.q || "").trim();
   const source = String(req.query.source || "all").toLowerCase();
