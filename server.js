@@ -47,42 +47,75 @@ function normalizeMod(mod, source) {
 async function searchNexus(query) {
   const apiKey = process.env.NEXUS_API_KEY;
 
-  if (!apiKey) {
-    throw new Error("Nexus API key is missing.");
-  }
-
-  const url = new URL(
-    "https://api.nexusmods.com/v1/games/bladeandsorcery/mods.json"
-  );
-
-  url.searchParams.set("name", query);
-
-  const response = await fetch(url, {
-    headers: {
-      apikey: apiKey,
-      Accept: "application/json"
+  const graphqlQuery = `
+    query SearchMods($filter: ModsFilter, $count: Int) {
+      mods(filter: $filter, count: $count) {
+        nodes {
+          modId
+          name
+          summary
+          description
+          downloads
+          updatedAt
+        }
+      }
     }
-  });
+  `;
+
+  const response = await fetch(
+    "https://api.nexusmods.com/v2/graphql",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { apikey: apiKey } : {})
+      },
+      body: JSON.stringify({
+        query: graphqlQuery,
+        variables: {
+          count: 50,
+          filter: {
+            op: "AND",
+            filter: [
+              {
+                gameDomainName: [
+                  { value: "bladeandsorcery", op: "EQUALS" }
+                ]
+              },
+              {
+                name: [
+                  { value: query, op: "WILDCARD" }
+                ]
+              }
+            ]
+          }
+        }
+      })
+    }
+  );
 
   if (!response.ok) {
     throw new Error(`Nexus Mods returned HTTP ${response.status}`);
   }
 
-  const mods = await response.json();
+  const data = await response.json();
 
-  return mods.map(mod => ({
-    id: `nexus-${mod.mod_id}`,
+  if (data.errors?.length) {
+    throw new Error(data.errors[0].message);
+  }
+
+  return (data.data?.mods?.nodes || []).map(mod => ({
+    id: `nexus-${mod.modId}`,
     title: mod.name || "Untitled mod",
     description: mod.summary || mod.description || "",
     source: "Nexus Mods",
-    url: `https://www.nexusmods.com/bladeandsorcery/mods/${mod.mod_id}`,
-    downloads: Number(mod.mod_downloads || 0),
-    updatedAt: mod.updated_timestamp
-      ? new Date(mod.updated_timestamp * 1000).toISOString()
-      : null,
+    url: `https://www.nexusmods.com/bladeandsorcery/mods/${mod.modId}`,
+    downloads: Number(mod.downloads || 0),
+    updatedAt: mod.updatedAt || null,
     compatibility: "unverified"
   }));
 }
+
 async function searchModio(query) {
   const apiKey = process.env.MODIO_API_KEY;
   const baseUrl = process.env.MODIO_API_BASE_URL;
