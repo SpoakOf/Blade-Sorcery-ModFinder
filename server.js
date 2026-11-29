@@ -260,52 +260,56 @@ function scoreMod(mod, query) {
   const fullText = `${title} ${description}`;
 
   const queryText = cleanText(query);
-  const queryWords = getWords(query);
+  const queryWords = [...new Set(getWords(query))];
   const titleWords = getWords(title);
   const descriptionWords = getWords(description);
+  const allWords = getWords(fullText);
 
   let score = 0;
+  let matchedWords = 0;
 
-  // Exact phrase matches
   if (title.includes(queryText)) score += 100;
   if (description.includes(queryText)) score += 35;
 
-  // Individual word matches
   for (const word of queryWords) {
     let bestTitle = 0;
     let bestDescription = 0;
+    let bestOverall = 0;
 
     for (const candidate of titleWords) {
-      bestTitle = Math.max(
-        bestTitle,
-        wordSimilarity(word, candidate)
-      );
+      const similarity = wordSimilarity(word, candidate);
+      bestTitle = Math.max(bestTitle, similarity);
+      bestOverall = Math.max(bestOverall, similarity);
     }
 
     for (const candidate of descriptionWords) {
-      bestDescription = Math.max(
-        bestDescription,
-        wordSimilarity(word, candidate)
-      );
+      const similarity = wordSimilarity(word, candidate);
+      bestDescription = Math.max(bestDescription, similarity);
+      bestOverall = Math.max(bestOverall, similarity);
     }
 
-    if (bestTitle >= 0.65) {
-      score += bestTitle * 30;
+    if (bestOverall >= 0.75) {
+      matchedWords++;
     }
 
-    if (bestDescription >= 0.65) {
-      score += bestDescription * 12;
+    if (bestTitle >= 0.75) {
+      score += bestTitle * 35;
+    }
+
+    if (bestDescription >= 0.75) {
+      score += bestDescription * 8;
     }
   }
 
-  // Reward results containing more of the search terms
-  const matchedWords = queryWords.filter(word =>
-    fullText.split(" ").some(candidate =>
-      wordSimilarity(word, candidate) >= 0.75
-    )
-  );
+  const coverage = matchedWords / Math.max(queryWords.length, 1);
 
-  score += matchedWords.length * 5;
+  score += coverage * 60;
+
+  if (queryWords.length >= 2 && coverage < 0.5) {
+    score *= 0.25;
+  } else if (queryWords.length >= 3 && coverage < 0.75) {
+    score *= 0.6;
+  }
 
   return Math.round(score);
 }
