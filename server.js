@@ -43,7 +43,17 @@ function normalizeMod(mod, source) {
     compatibility: "unverified"
   };
 }
+function isClearlyOutdated(mod) {
+  const text = `${mod.title} ${mod.description}`;
 
+  return /\bU\s?(11|12)(\.\d+)?\b/i.test(text);
+}
+
+function isNomadOnly(mod) {
+  const text = `${mod.title} ${mod.description}`;
+
+  return /\b(nomad[- ]only|only for nomad|for nomad only)\b/i.test(text);
+}
 async function searchNexus(query) {
   const apiKey = process.env.NEXUS_API_KEY;
 
