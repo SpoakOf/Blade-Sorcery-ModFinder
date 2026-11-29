@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -180,6 +179,74 @@ async function searchModio(query) {
   }));
 }
 
+// MOD.IO DOWNLOAD LINK RETRIEVAL
+
+app.get("/api/modio/mod/:modId/files", async (req, res) => {
+  try {
+    const apiKey = process.env.MODIO_API_KEY;
+    const baseUrl = process.env.MODIO_API_BASE_URL;
+    const gameId = process.env.MODIO_GAME_ID;
+    const modId = String(req.params.modId);
+
+    if (!/^\d+$/.test(modId)) {
+      return res.status(400).json({
+        error: "Invalid mod ID."
+      });
+    }
+
+    if (!apiKey || !baseUrl || !gameId) {
+      return res.status(500).json({
+        error: "Mod.io API settings are incomplete."
+      });
+    }
+
+    const base = baseUrl.replace(/\/+$/, "");
+
+    const url = new URL(
+      `${base}/games/${encodeURIComponent(gameId)}/mods/${encodeURIComponent(modId)}/files`
+    );
+
+    url.searchParams.set("api_key", apiKey);
+    url.searchParams.set("_limit", "20");
+
+    const response = await fetch(url);
+    const data = await response.json();
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: "Could not retrieve Mod.io files.",
+        details: data.error?.message || data.message || null
+      });
+    }
+
+    const files = (data.data || []).map(file => ({
+      id: file.id,
+      filename: file.filename || "Unknown file",
+      version: file.version || null,
+      filesize: Number(file.filesize || 0),
+      virusStatus: file.virus_status ?? null,
+      virusPositive: file.virus_positive ?? null,
+      downloadUrl: file.download?.binary_url || null,
+      expiresAt: file.download?.date_expires || null
+    }));
+
+    res.json({
+      modId,
+      count: files.length,
+      files
+    });
+
+  } catch (error) {
+    console.error("Mod.io download error:", error);
+
+    res.status(500).json({
+      error: "Unable to retrieve download links."
+    });
+  }
+});
+
+// MOD.IO GAME LOOKUP
+
 app.get("/api/modio/game", async (req, res) => {
   try {
     const baseUrl = process.env.MODIO_API_BASE_URL;
@@ -213,8 +280,11 @@ app.get("/api/modio/game", async (req, res) => {
         name: game.name
       }))
     });
+
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({
+      error: error.message
+    });
   }
 });
 
@@ -240,8 +310,13 @@ function editDistance(a, b) {
     () => Array(b.length + 1).fill(0)
   );
 
-  for (let i = 0; i <= a.length; i++) matrix[i][0] = i;
-  for (let j = 0; j <= b.length; j++) matrix[0][j] = j;
+  for (let i = 0; i <= a.length; i++) {
+    matrix[i][0] = i;
+  }
+
+  for (let j = 0; j <= b.length; j++) {
+    matrix[0][j] = j;
+  }
 
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
@@ -384,6 +459,8 @@ function rankMods(mods, query) {
     .sort((a, b) => b.relevance - a.relevance);
 }
 
+// SEARCH API
+
 app.get("/api/search", async (req, res) => {
   const query = String(req.query.q || "").trim();
   const source = String(req.query.source || "all").toLowerCase();
@@ -397,6 +474,12 @@ app.get("/api/search", async (req, res) => {
   if (query.length > 120) {
     return res.status(400).json({
       error: "Search terms must be 120 characters or fewer."
+    });
+  }
+
+  if (!["all", "modio", "nexus"].includes(source)) {
+    return res.status(400).json({
+      error: "Invalid search source."
     });
   }
 
