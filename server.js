@@ -202,6 +202,146 @@ app.get("/api/modio/game", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+// UNIVERSAL SEARCH ENGINE
+
+function cleanText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getWords(value) {
+  return cleanText(value)
+    .split(" ")
+    .filter(word => word.length > 1);
+}
+
+function editDistance(a, b) {
+  const matrix = Array.from(
+    { length: a.length + 1 },
+    () => Array(b.length + 1).fill(0)
+  );
+
+  for (let i = 0; i <= a.length; i++) matrix[i][0] = i;
+  for (let j = 0; j <= b.length; j++) matrix[0][j] = j;
+
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+
+      matrix[i][j] = Math.min(
+        matrix[i - 1][j] + 1,
+        matrix[i][j - 1] + 1,
+        matrix[i - 1][j - 1] + cost
+      );
+    }
+  }
+
+  return matrix[a.length][b.length];
+}
+
+function wordSimilarity(a, b) {
+  if (a === b) return 1;
+
+  if (a.includes(b) || b.includes(a)) {
+    return Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  }
+
+  const distance = editDistance(a, b);
+
+  return 1 - distance / Math.max(a.length, b.length);
+}
+
+function scoreMod(mod, query) {
+  const title = cleanText(mod.title);
+  const description = cleanText(mod.description);
+  const fullText = `${title} ${description}`;
+
+  const queryText = cleanText(query);
+  const queryWords = getWords(query);
+  const titleWords = getWords(title);
+  const descriptionWords = getWords(description);
+
+  let score = 0;
+
+  // Exact phrase matches
+  if (title.includes(queryText)) score += 100;
+  if (description.includes(queryText)) score += 35;
+
+  // Individual word matches
+  for (const word of queryWords) {
+    let bestTitle = 0;
+    let bestDescription = 0;
+
+    for (const candidate of titleWords) {
+      bestTitle = Math.max(
+        bestTitle,
+        wordSimilarity(word, candidate)
+      );
+    }
+
+    for (const candidate of descriptionWords) {
+      bestDescription = Math.max(
+        bestDescription,
+        wordSimilarity(word, candidate)
+      );
+    }
+
+    if (bestTitle >= 0.65) {
+      score += bestTitle * 30;
+    }
+
+    if (bestDescription >= 0.65) {
+      score += bestDescription * 12;
+    }
+  }
+
+  // Reward results containing more of the search terms
+  const matchedWords = queryWords.filter(word =>
+    fullText.split(" ").some(candidate =>
+      wordSimilarity(word, candidate) >= 0.75
+    )
+  );
+
+  score += matchedWords.length * 5;
+
+  return Math.round(score);
+}
+
+function getSearchQueries(query) {
+  const words = getWords(query);
+
+  // Search the full phrase and up to three individual terms.
+  const queries = [query];
+
+  for (const word of words.slice(0, 3)) {
+    if (!queries.some(q => q.toLowerCase() === word)) {
+      queries.push(word);
+    }
+  }
+
+  return queries;
+}
+
+function rankMods(mods, query) {
+  const unique = new Map();
+
+  for (const mod of mods) {
+    const key = mod.id || mod.url || mod.title;
+
+    if (!unique.has(key)) {
+      unique.set(key, {
+        ...mod,
+        relevance: scoreMod(mod, query)
+      });
+    }
+  }
+
+  return [...unique.values()]
+    .sort((a, b) => b.relevance - a.relevance);
+}
 
 app.get("/api/search", async (req, res) => {
   const query = String(req.query.q || "").trim();
@@ -213,6 +353,63 @@ app.get("/api/search", async (req, res) => {
     });
   }
 
+  if (query.length > 120) {
+    return res.status(400).json({
+      error: "Search terms must be 120 characters or fewer."
+    });
+  }
+
+  const results = [];
+  const errors = [];
+  const queries = getSearchQueries(query);
+
+  if (source === "all" || source === "modio") {
+    const searches = await Promise.allSettled(
+      queries.map(term => searchModio(term))
+    );
+
+    for (const result of searches) {
+      if (result.status === "fulfilled") {
+        results.push(...result.value);
+      } else {
+        errors.push({
+          source: "Mod.io",
+          message: result.reason.message
+        });
+      }
+    }
+  }
+
+  if (source === "all" || source === "nexus") {
+    const searches = await Promise.allSettled(
+      queries.map(term => searchNexus(term))
+    );
+
+    for (const result of searches) {
+      if (result.status === "fulfilled") {
+        results.push(...result.value);
+      } else {
+        errors.push({
+          source: "Nexus Mods",
+          message: result.reason.message
+        });
+      }
+    }
+  }
+
+  const filteredResults = results.filter(mod =>
+    !isClearlyOutdated(mod) && !isNomadOnly(mod)
+  );
+
+  const rankedResults = rankMods(filteredResults, query);
+
+  res.json({
+    query,
+    count: rankedResults.length,
+    mods: rankedResults,
+    errors
+  });
+});
   if (query.length > 120) {
     return res.status(400).json({
       error: "Search terms must be 120 characters or fewer."
