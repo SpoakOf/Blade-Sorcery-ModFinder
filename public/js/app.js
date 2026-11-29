@@ -85,6 +85,39 @@ function isSaved(mod) {
   );
 }
 
+function getNexusId(mod) {
+  const id = String(mod.id || "");
+  const url = String(mod.url || mod.link || "");
+
+  const idMatch = id.match(/(?:nexus[-_])?(\d+)$/);
+  const urlMatch = url.match(/\/mods\/(\d+)/i);
+
+  if (idMatch && (
+    id.toLowerCase().startsWith("nexus") ||
+    !Number.isNaN(Number(id))
+  )) {
+    return idMatch[1];
+  }
+
+  if (urlMatch) return urlMatch[1];
+
+  return null;
+}
+
+function isNexusMod(mod) {
+  const source = String(mod.source || "").toLowerCase();
+
+  return source.includes("nexus") || Boolean(getNexusId(mod));
+}
+
+function isModioMod(mod) {
+  const source = String(mod.source || "").toLowerCase();
+
+  return String(mod.id || "").startsWith("modio-") ||
+    source.includes("mod.io") ||
+    source.includes("modio");
+}
+
 /* NAVIGATION */
 
 function showView(view) {
@@ -169,6 +202,7 @@ function renderMods(mods, container, savedMode = false) {
 
         <div class="mod-meta">
           <span class="mod-tag">${source}</span>
+
           <span class="mod-tag">
             ${escapeHTML(compatibleLabel)}
           </span>
@@ -352,7 +386,7 @@ function toggleSaved(id) {
 
 /* DOWNLOAD MANAGER */
 
-function saveDownloadRecord(mod, downloadUrl, status) {
+function saveDownloadRecord(mod, downloadUrl, status, pageUrl = "") {
   const downloads = getDownloads();
   const history = getHistory();
 
@@ -362,6 +396,7 @@ function saveDownloadRecord(mod, downloadUrl, status) {
     source: mod.source || "Unknown source",
     url: safeURL(mod.url || mod.link),
     downloadUrl: safeURL(downloadUrl),
+    pageUrl: safeURL(pageUrl),
     status,
     date: new Date().toISOString()
   };
@@ -375,62 +410,32 @@ function saveDownloadRecord(mod, downloadUrl, status) {
   updateDownloadCounts();
 }
 
-async function addDownload(mod) {
-  const modURL = safeURL(mod.url || mod.link);
+/* NEXUS DOWNLOADS */
 
-  if (!modURL) {
-    toast("No mod link available.");
-    return;
+async function downloadNexusMod(mod, downloadTab) {
+  const nexusId = getNexusId(mod);
+
+  if (!nexusId) {
+    throw new Error("Could not identify this Nexus mod.");
   }
 
-  const isModio = String(mod.id || "").startsWith("modio-");
+  const response = await fetch(
+    `/api/nexus/mod/${encodeURIComponent(nexusId)}/files`
+  );
 
-  if (!isModio) {
-    window.open(modURL, "_blank", "noopener,noreferrer");
+  const data = await response.json();
 
-    saveDownloadRecord(
-      mod,
-      modURL,
-      "Opened source page"
+  if (!response.ok) {
+    throw new Error(
+      data.error || "Could not retrieve Nexus files."
     );
-
-    toast("Opened official mod page.");
-    return;
   }
 
-  const downloadTab = window.open("about:blank", "_blank");
+  const directURL = safeURL(data.downloadUrl);
+  const filesPage = safeURL(data.downloadPage) ||
+    safeURL(mod.url || mod.link);
 
-  try {
-    const modId = String(mod.id).replace("modio-", "");
-
-    const response = await fetch(
-      `/api/modio/mod/${encodeURIComponent(modId)}/files`
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Could not retrieve download.");
-    }
-
-    const file = (data.files || []).find(
-      item => item.downloadUrl
-    );
-
-    if (!file) {
-      throw new Error("No downloadable file was provided.");
-    }
-
-    if (Number(file.virusPositive) > 0) {
-      throw new Error("This file has a reported virus detection.");
-    }
-
-    const directURL = safeURL(file.downloadUrl);
-
-    if (!directURL) {
-      throw new Error("The download link is invalid.");
-    }
-
+  if (directURL) {
     if (downloadTab) {
       downloadTab.location.href = directURL;
     } else {
@@ -440,18 +445,143 @@ async function addDownload(mod) {
     saveDownloadRecord(
       mod,
       directURL,
-      "Download link opened"
+      "Nexus direct download opened"
     );
 
-    toast("Download link retrieved!");
+    toast("Nexus direct download retrieved!");
+    return;
+  }
+
+  if (filesPage) {
+    if (downloadTab) {
+      downloadTab.location.href = filesPage;
+    } else {
+      window.location.href = filesPage;
+    }
+
+    const newestFile = data.newestFile;
+
+    saveDownloadRecord(
+      mod,
+      "",
+      newestFile
+        ? `Opened Nexus files — Version ${newestFile.version || "latest"}`
+        : "Opened Nexus files page",
+      filesPage
+    );
+
+    toast(
+      data.directDownloadEnabled === false
+        ? "Author requires downloads through the Nexus website."
+        : "Opened the official Nexus download page."
+    );
+
+    return;
+  }
+
+  throw new Error("Nexus did not provide a download page.");
+}
+
+/* MOD.IO DOWNLOADS */
+
+async function downloadModioMod(mod, downloadTab) {
+  const modId = String(mod.id).replace("modio-", "");
+
+  const response = await fetch(
+    `/api/modio/mod/${encodeURIComponent(modId)}/files`
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.error || "Could not retrieve Mod.io download."
+    );
+  }
+
+  const file = (data.files || []).find(
+    item => item.downloadUrl
+  );
+
+  if (!file) {
+    throw new Error("No downloadable file was provided.");
+  }
+
+  if (Number(file.virusPositive) > 0) {
+    throw new Error("This file has a reported virus detection.");
+  }
+
+  const directURL = safeURL(file.downloadUrl);
+
+  if (!directURL) {
+    throw new Error("The download link is invalid.");
+  }
+
+  if (downloadTab) {
+    downloadTab.location.href = directURL;
+  } else {
+    window.location.href = directURL;
+  }
+
+  saveDownloadRecord(
+    mod,
+    directURL,
+    "Mod.io download link opened"
+  );
+
+  toast("Mod.io download link retrieved!");
+}
+
+/* MAIN DOWNLOAD BUTTON */
+
+async function addDownload(mod) {
+  const modURL = safeURL(mod.url || mod.link);
+
+  if (!modURL) {
+    toast("No mod link available.");
+    return;
+  }
+
+  // Open a tab immediately to avoid mobile popup blocking.
+  const downloadTab = window.open("about:blank", "_blank");
+
+  try {
+    if (isNexusMod(mod)) {
+      await downloadNexusMod(mod, downloadTab);
+      return;
+    }
+
+    if (isModioMod(mod)) {
+      await downloadModioMod(mod, downloadTab);
+      return;
+    }
+
+    // Unknown source: open its official mod page.
+    if (downloadTab) {
+      downloadTab.location.href = modURL;
+    } else {
+      window.location.href = modURL;
+    }
+
+    saveDownloadRecord(
+      mod,
+      "",
+      "Opened source page",
+      modURL
+    );
+
+    toast("Opened mod page.");
 
   } catch (error) {
     if (downloadTab) downloadTab.close();
 
     console.error("Download error:", error);
+
     toast(error.message || "Download failed.");
   }
 }
+
+/* DOWNLOADS DISPLAY */
 
 function renderDownloads() {
   const downloads = getDownloads();
@@ -470,7 +600,17 @@ function renderDownloads() {
   }
 
   container.innerHTML = downloads.map(item => {
-    const link = safeURL(item.downloadUrl || item.url);
+    const directLink = safeURL(item.downloadUrl);
+    const pageLink = safeURL(item.pageUrl || item.url);
+    const link = directLink || pageLink;
+
+    let buttonLabel = "Open Mod Page ↗";
+
+    if (directLink) {
+      buttonLabel = "Download File ↓";
+    } else if (item.pageUrl) {
+      buttonLabel = "Open Nexus Files ↗";
+    }
 
     return `
       <article class="mod-card">
@@ -489,7 +629,7 @@ function renderDownloads() {
                 href="${escapeHTML(link)}"
                 target="_blank"
                 rel="noopener noreferrer">
-                ${item.downloadUrl ? "Download File ↓" : "Open Mod Page ↗"}
+                ${buttonLabel}
               </a>`
             : ""}
         </div>
@@ -498,6 +638,8 @@ function renderDownloads() {
 
   updateDownloadCounts();
 }
+
+/* DOWNLOAD HISTORY */
 
 function renderHistory() {
   const history = getHistory();
@@ -514,7 +656,9 @@ function renderHistory() {
   }
 
   container.innerHTML = history.map(item => {
-    const link = safeURL(item.downloadUrl || item.url);
+    const link = safeURL(
+      item.downloadUrl || item.pageUrl || item.url
+    );
 
     return `
       <article class="mod-card">
@@ -525,6 +669,7 @@ function renderHistory() {
           <span class="mod-tag">
             ${escapeHTML(item.status)}
           </span>
+
           <span class="mod-tag">
             ${escapeHTML(new Date(item.date).toLocaleString())}
           </span>
