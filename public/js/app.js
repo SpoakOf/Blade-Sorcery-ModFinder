@@ -50,7 +50,7 @@ function toast(message) {
 
   toast.timer = setTimeout(() => {
     element.classList.remove("show");
-  }, 2600);
+  }, 3000);
 }
 
 function escapeHTML(value) {
@@ -66,6 +66,7 @@ function escapeHTML(value) {
 function safeURL(value) {
   try {
     const url = new URL(value);
+
     return ["https:", "http:"].includes(url.protocol)
       ? url.href
       : "";
@@ -172,11 +173,9 @@ function renderMods(mods, container, savedMode = false) {
             ${escapeHTML(compatibleLabel)}
           </span>
 
-          ${mod.downloads != null
-            ? `<span class="mod-tag">
-                ${escapeHTML(mod.downloads)} downloads
-              </span>`
-            : ""}
+          <span class="mod-tag">
+            ${escapeHTML(mod.downloads || 0)} downloads
+          </span>
         </div>
 
         <div class="mod-actions">
@@ -280,21 +279,15 @@ async function searchMods(query) {
     });
 
     const response = await fetch(`/api/search?${params}`);
-    const data = await response.json().catch(() => ({}));
+    const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        data.error || data.message || "Search service unavailable."
-      );
+      throw new Error(data.error || "Search unavailable.");
     }
 
-    currentMods = Array.isArray(data)
-      ? data
-      : Array.isArray(data.mods)
-        ? data.mods
-        : Array.isArray(data.results)
-          ? data.results
-          : [];
+    currentMods = Array.isArray(data.mods)
+      ? data.mods
+      : [];
 
     applyFilters();
 
@@ -309,7 +302,6 @@ async function searchMods(query) {
 
     $("resultsContainer").innerHTML = `
       <div class="empty-state">
-        <span class="empty-icon">⚙️</span>
         <h3>Search unavailable</h3>
         <p>${escapeHTML(error.message)}</p>
       </div>`;
@@ -360,14 +352,7 @@ function toggleSaved(id) {
 
 /* DOWNLOAD MANAGER */
 
-function addDownload(mod) {
-  const url = safeURL(mod.url || mod.link);
-
-  if (!url) {
-    toast("No mod link available.");
-    return;
-  }
-
+function saveDownloadRecord(mod, downloadUrl, status) {
   const downloads = getDownloads();
   const history = getHistory();
 
@@ -375,8 +360,9 @@ function addDownload(mod) {
     id: getModId(mod),
     title: mod.title || mod.name || "Untitled mod",
     source: mod.source || "Unknown source",
-    url,
-    status: "Opened source page",
+    url: safeURL(mod.url || mod.link),
+    downloadUrl: safeURL(downloadUrl),
+    status,
     date: new Date().toISOString()
   };
 
@@ -386,10 +372,85 @@ function addDownload(mod) {
   writeStorage(DOWNLOAD_KEY, downloads.slice(0, 100));
   writeStorage(HISTORY_KEY, history.slice(0, 200));
 
-  window.open(url, "_blank", "noopener,noreferrer");
-
   updateDownloadCounts();
-  toast("Mod page opened. Follow its download instructions.");
+}
+
+async function addDownload(mod) {
+  const modURL = safeURL(mod.url || mod.link);
+
+  if (!modURL) {
+    toast("No mod link available.");
+    return;
+  }
+
+  const isModio = String(mod.id || "").startsWith("modio-");
+
+  if (!isModio) {
+    window.open(modURL, "_blank", "noopener,noreferrer");
+
+    saveDownloadRecord(
+      mod,
+      modURL,
+      "Opened source page"
+    );
+
+    toast("Opened official mod page.");
+    return;
+  }
+
+  const downloadTab = window.open("about:blank", "_blank");
+
+  try {
+    const modId = String(mod.id).replace("modio-", "");
+
+    const response = await fetch(
+      `/api/modio/mod/${encodeURIComponent(modId)}/files`
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Could not retrieve download.");
+    }
+
+    const file = (data.files || []).find(
+      item => item.downloadUrl
+    );
+
+    if (!file) {
+      throw new Error("No downloadable file was provided.");
+    }
+
+    if (Number(file.virusPositive) > 0) {
+      throw new Error("This file has a reported virus detection.");
+    }
+
+    const directURL = safeURL(file.downloadUrl);
+
+    if (!directURL) {
+      throw new Error("The download link is invalid.");
+    }
+
+    if (downloadTab) {
+      downloadTab.location.href = directURL;
+    } else {
+      window.location.href = directURL;
+    }
+
+    saveDownloadRecord(
+      mod,
+      directURL,
+      "Download link opened"
+    );
+
+    toast("Download link retrieved!");
+
+  } catch (error) {
+    if (downloadTab) downloadTab.close();
+
+    console.error("Download error:", error);
+    toast(error.message || "Download failed.");
+  }
 }
 
 function renderDownloads() {
@@ -408,27 +469,32 @@ function renderDownloads() {
     return;
   }
 
-  container.innerHTML = downloads.map(item => `
-    <article class="mod-card">
-      <h3>${escapeHTML(item.title)}</h3>
-      <p>${escapeHTML(item.source)}</p>
+  container.innerHTML = downloads.map(item => {
+    const link = safeURL(item.downloadUrl || item.url);
 
-      <div class="mod-meta">
-        <span class="mod-tag">
-          ${escapeHTML(item.status)}
-        </span>
-      </div>
+    return `
+      <article class="mod-card">
+        <h3>${escapeHTML(item.title)}</h3>
+        <p>${escapeHTML(item.source)}</p>
 
-      <div class="mod-actions">
-        <a
-          href="${escapeHTML(safeURL(item.url))}"
-          target="_blank"
-          rel="noopener noreferrer">
-          Open Mod Page ↗
-        </a>
-      </div>
-    </article>
-  `).join("");
+        <div class="mod-meta">
+          <span class="mod-tag">
+            ${escapeHTML(item.status)}
+          </span>
+        </div>
+
+        <div class="mod-actions">
+          ${link
+            ? `<a
+                href="${escapeHTML(link)}"
+                target="_blank"
+                rel="noopener noreferrer">
+                ${item.downloadUrl ? "Download File ↓" : "Open Mod Page ↗"}
+              </a>`
+            : ""}
+        </div>
+      </article>`;
+  }).join("");
 
   updateDownloadCounts();
 }
@@ -442,35 +508,40 @@ function renderHistory() {
       <div class="empty-state">
         <span class="empty-icon">◷</span>
         <h3>No download history</h3>
-        <p>Your opened mod download pages will appear here.</p>
+        <p>Your download activity will appear here.</p>
       </div>`;
     return;
   }
 
-  container.innerHTML = history.map(item => `
-    <article class="mod-card">
-      <h3>${escapeHTML(item.title)}</h3>
-      <p>${escapeHTML(item.source)}</p>
+  container.innerHTML = history.map(item => {
+    const link = safeURL(item.downloadUrl || item.url);
 
-      <div class="mod-meta">
-        <span class="mod-tag">
-          ${escapeHTML(item.status)}
-        </span>
-        <span class="mod-tag">
-          ${escapeHTML(new Date(item.date).toLocaleString())}
-        </span>
-      </div>
+    return `
+      <article class="mod-card">
+        <h3>${escapeHTML(item.title)}</h3>
+        <p>${escapeHTML(item.source)}</p>
 
-      <div class="mod-actions">
-        <a
-          href="${escapeHTML(safeURL(item.url))}"
-          target="_blank"
-          rel="noopener noreferrer">
-          Open Mod Page ↗
-        </a>
-      </div>
-    </article>
-  `).join("");
+        <div class="mod-meta">
+          <span class="mod-tag">
+            ${escapeHTML(item.status)}
+          </span>
+          <span class="mod-tag">
+            ${escapeHTML(new Date(item.date).toLocaleString())}
+          </span>
+        </div>
+
+        <div class="mod-actions">
+          ${link
+            ? `<a
+                href="${escapeHTML(link)}"
+                target="_blank"
+                rel="noopener noreferrer">
+                Open ↗
+              </a>`
+            : ""}
+        </div>
+      </article>`;
+  }).join("");
 }
 
 function updateDownloadCounts() {
@@ -552,9 +623,7 @@ $("openAllSavedButton").addEventListener("click", () => {
     if (tab) opened++;
   });
 
-  toast(
-    `Opened ${opened} of ${links.length} links.`
-  );
+  toast(`Opened ${opened} of ${links.length} links.`);
 });
 
 /* EVENT LISTENERS */
