@@ -117,19 +117,33 @@ function applyFilters() {
   let filtered = [...currentMods];
 
   if (source !== "all") {
-    filtered = filtered.filter(mod =>
-      String(mod.source || "").toLowerCase().includes(source)
-    );
+    filtered = filtered.filter(mod => {
+      const modSource = String(mod.source || "")
+        .toLowerCase()
+        .replace(/[^a-z]/g, "");
+
+      return modSource.includes(source);
+    });
   }
 
   if (compatibility !== "all") {
-    filtered = filtered.filter(mod => {
-  const modSource = String(mod.source || "")
-    .toLowerCase()
-    .replace(/[^a-z]/g, "");
+    filtered = filtered.filter(mod =>
+      String(mod.compatibility || "unverified").toLowerCase() === compatibility
+    );
+  }
 
-  return modSource.includes(source);
-});
+  if (sort === "popular") {
+    filtered.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+  } else if (sort === "newest") {
+    filtered.sort((a, b) =>
+      new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
+    );
+  }
+
+  renderMods(filtered, $("resultsContainer"));
+  $("resultsCount").textContent =
+    `${filtered.length} result${filtered.length === 1 ? "" : "s"}`;
+}
 
   if (sort === "popular") {
     filtered.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
