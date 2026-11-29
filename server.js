@@ -257,4 +257,6 @@ res.json({
   errors
 });
 
+});
+
 module.exports = app;
