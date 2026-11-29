@@ -246,12 +246,13 @@ app.get("/api/search", async (req, res) => {
   }
 }
 
-  res.json({
-    query,
-    count: results.length,
-    mods: results,
-    errors
-  });
-});
+  const filteredResults = results.filter(mod =>
+  !isClearlyOutdated(mod) && !isNomadOnly(mod)
+);
 
-module.exports = app;
+res.json({
+  query,
+  count: filteredResults.length,
+  mods: filteredResults,
+  errors
+});
