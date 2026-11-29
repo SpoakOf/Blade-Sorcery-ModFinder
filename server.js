@@ -8,6 +8,10 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+const NEXUS_GAME_DOMAIN = "bladeandsorcery";
+const TARGET_GAME_VERSION =
+  process.env.TARGET_GAME_VERSION || "1.3.2.2";
+
 app.use(helmet({
   contentSecurityPolicy: false
 }));
@@ -15,6 +19,8 @@ app.use(helmet({
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
+
+/* HEALTH */
 
 app.get("/api/health", (req, res) => {
   res.json({
@@ -27,9 +33,19 @@ app.get("/api/health", (req, res) => {
         gameId: Boolean(process.env.MODIO_GAME_ID)
       }
     },
-    targetVersion: process.env.TARGET_GAME_VERSION || "Not configured"
+    targetVersion: TARGET_GAME_VERSION
   });
 });
+
+/* GENERAL HELPERS */
+
+function cleanText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s.]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function normalizeMod(mod, source) {
   return {
@@ -44,10 +60,94 @@ function normalizeMod(mod, source) {
   };
 }
 
-function isClearlyOutdated(mod) {
-  const text = `${mod.title} ${mod.description}`;
+/* NEXUS API HELPER */
 
-  return /\bU\s?(7|8|9|10|11|12)(?:\.\d+)?\b/i.test(text);
+async function nexusGraphQL(query, variables = {}) {
+  const apiKey = process.env.NEXUS_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("Nexus API key is missing.");
+  }
+
+  const response = await fetch(
+    "https://api.nexusmods.com/v2/graphql",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: apiKey
+      },
+      body: JSON.stringify({
+        query,
+        variables
+      })
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok || data.errors?.length) {
+    throw new Error(
+      data.errors?.[0]?.message ||
+      `Nexus API returned HTTP ${response.status}`
+    );
+  }
+
+  return data.data;
+}
+
+/* COMPATIBILITY HELPERS */
+
+function getCompatibility(mod) {
+  const text = cleanText(
+    `${mod.title || ""} ${mod.description || ""}`
+  );
+
+  const target = TARGET_GAME_VERSION;
+
+  const versionPattern =
+    /\b(?:u|update|version|v)\s?(\d+(?:\.\d+){0,3})\b/gi;
+
+  const foundVersions = [...text.matchAll(versionPattern)]
+    .map(match => match[1]);
+
+  if (!foundVersions.length) {
+    return "unverified";
+  }
+
+  const targetMajor = target.split(".")[0];
+
+  const matchingVersion = foundVersions.some(version => {
+    const major = version.split(".")[0];
+
+    return major === targetMajor &&
+      version === target;
+  });
+
+  if (matchingVersion) {
+    return "verified";
+  }
+
+  const olderVersion = foundVersions.some(version => {
+    const parts = version.split(".").map(Number);
+    const targetParts = target.split(".").map(Number);
+
+    for (let i = 0; i < Math.max(parts.length, targetParts.length); i++) {
+      const a = parts[i] || 0;
+      const b = targetParts[i] || 0;
+
+      if (a < b) return true;
+      if (a > b) return false;
+    }
+
+    return false;
+  });
+
+  return olderVersion ? "outdated" : "unverified";
+}
+
+function isClearlyOutdated(mod) {
+  return getCompatibility(mod) === "outdated";
 }
 
 function isNomadOnly(mod) {
@@ -68,9 +168,9 @@ function isNomadOnly(mod) {
     (titleSaysNomad && !alsoSupportsPC);
 }
 
-async function searchNexus(query) {
-  const apiKey = process.env.NEXUS_API_KEY;
+/* NEXUS SEARCH */
 
+async function searchNexus(query) {
   const graphqlQuery = `
     query SearchMods($filter: ModsFilter, $count: Int) {
       mods(filter: $filter, count: $count) {
@@ -86,59 +186,192 @@ async function searchNexus(query) {
     }
   `;
 
-  const response = await fetch(
-    "https://api.nexusmods.com/v2/graphql",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(apiKey ? { apikey: apiKey } : {})
-      },
-      body: JSON.stringify({
-        query: graphqlQuery,
-        variables: {
-          count: 50,
-          filter: {
-            op: "AND",
-            filter: [
-              {
-                gameDomainName: [
-                  { value: "bladeandsorcery", op: "EQUALS" }
-                ]
-              },
-              {
-                name: [
-                  { value: query, op: "WILDCARD" }
-                ]
-              }
-            ]
-          }
+  const data = await nexusGraphQL(graphqlQuery, {
+    count: 50,
+    filter: {
+      op: "AND",
+      filter: [
+        {
+          gameDomainName: [
+            { value: NEXUS_GAME_DOMAIN, op: "EQUALS" }
+          ]
+        },
+        {
+          name: [
+            { value: query, op: "WILDCARD" }
+          ]
         }
-      })
+      ]
     }
-  );
+  });
 
-  if (!response.ok) {
-    throw new Error(`Nexus Mods returned HTTP ${response.status}`);
-  }
+  return (data.mods?.nodes || []).map(mod => {
+    const normalized = {
+      id: `nexus-${mod.modId}`,
+      title: mod.name || "Untitled mod",
+      description: mod.summary || mod.description || "",
+      source: "Nexus Mods",
+      url: `https://www.nexusmods.com/${NEXUS_GAME_DOMAIN}/mods/${mod.modId}`,
+      downloads: Number(mod.downloads || 0),
+      updatedAt: mod.updatedAt || null,
+      compatibility: "unverified"
+    };
 
-  const data = await response.json();
+    normalized.compatibility = getCompatibility(normalized);
 
-  if (data.errors?.length) {
-    throw new Error(data.errors[0].message);
-  }
-
-  return (data.data?.mods?.nodes || []).map(mod => ({
-    id: `nexus-${mod.modId}`,
-    title: mod.name || "Untitled mod",
-    description: mod.summary || mod.description || "",
-    source: "Nexus Mods",
-    url: `https://www.nexusmods.com/bladeandsorcery/mods/${mod.modId}`,
-    downloads: Number(mod.downloads || 0),
-    updatedAt: mod.updatedAt || null,
-    compatibility: "unverified"
-  }));
+    return normalized;
+  });
 }
+
+/* NEXUS MOD FILES AND DOWNLOAD LINKS */
+
+app.get("/api/nexus/mod/:modId/files", async (req, res) => {
+  try {
+    const modId = String(req.params.modId);
+
+    if (!/^\d+$/.test(modId)) {
+      return res.status(400).json({
+        error: "Invalid Nexus mod ID."
+      });
+    }
+
+    const gameData = await nexusGraphQL(`
+      query GetGame {
+        game(domainName: "bladeandsorcery") {
+          id
+        }
+      }
+    `);
+
+    const gameId = gameData.game?.id;
+
+    if (!gameId) {
+      throw new Error("Could not identify the Nexus game.");
+    }
+
+    const modData = await nexusGraphQL(`
+      query GetMod($modId: ID!, $gameId: ID!) {
+        mod(modId: $modId, gameId: $gameId) {
+          name
+          version
+          updatedAt
+          directDownloadEnabled
+        }
+
+        modFiles(modId: $modId, gameId: $gameId) {
+          fileId
+          name
+          category
+          version
+          date
+          primary
+          size
+        }
+      }
+    `, {
+      modId,
+      gameId: String(gameId)
+    });
+
+    const mod = modData.mod;
+    const files = modData.modFiles || [];
+
+    if (!mod) {
+      return res.status(404).json({
+        error: "Nexus mod not found."
+      });
+    }
+
+    const formattedFiles = files.map(file => ({
+      id: file.fileId,
+      name: file.name,
+      category: file.category,
+      version: file.version,
+      uploadedAt: file.date,
+      primary: Boolean(file.primary),
+      sizeKB: Number(file.size || 0)
+    }));
+
+    const mainFiles = formattedFiles
+      .filter(file => file.category === "MAIN")
+      .sort((a, b) => {
+        const dateDifference =
+          Number(b.uploadedAt || 0) -
+          Number(a.uploadedAt || 0);
+
+        if (dateDifference !== 0) {
+          return dateDifference;
+        }
+
+        return Number(b.primary) - Number(a.primary);
+      });
+
+    const newestFile = mainFiles[0] || null;
+
+    let downloadUrl = null;
+    let downloadMethod = "nexus_page";
+    let downloadError = null;
+
+    if (newestFile && mod.directDownloadEnabled) {
+      try {
+        const apiResponse = await fetch(
+          `https://api.nexusmods.com/v1/games/${NEXUS_GAME_DOMAIN}/mods/${modId}/files/${newestFile.id}/download_link.json`,
+          {
+            headers: {
+              apikey: process.env.NEXUS_API_KEY
+            }
+          }
+        );
+
+        if (apiResponse.ok) {
+          const downloadData = await apiResponse.json();
+
+          const candidate = downloadData?.[0]?.URI;
+
+          if (
+            candidate &&
+            /^https:\/\//i.test(candidate)
+          ) {
+            downloadUrl = candidate;
+            downloadMethod = "direct";
+          }
+        } else {
+          downloadError =
+            `Nexus download request returned HTTP ${apiResponse.status}`;
+        }
+      } catch (error) {
+        downloadError = error.message;
+      }
+    }
+
+    res.json({
+      modId,
+      name: mod.name,
+      version: mod.version,
+      updatedAt: mod.updatedAt,
+      directDownloadEnabled: Boolean(mod.directDownloadEnabled),
+      targetGameVersion: TARGET_GAME_VERSION,
+      count: formattedFiles.length,
+      files: formattedFiles,
+      newestFile,
+      downloadUrl,
+      downloadMethod,
+      downloadError,
+      downloadPage:
+        `https://www.nexusmods.com/${NEXUS_GAME_DOMAIN}/mods/${modId}?tab=files`
+    });
+
+  } catch (error) {
+    console.error("Nexus download error:", error);
+
+    res.status(500).json({
+      error: "Unable to retrieve Nexus files.",
+      details: error.message
+    });
+  }
+});
+
+/* MOD.IO SEARCH */
 
 async function searchModio(query) {
   const apiKey = process.env.MODIO_API_KEY;
@@ -179,7 +412,7 @@ async function searchModio(query) {
   }));
 }
 
-// MOD.IO DOWNLOAD LINK RETRIEVAL
+/* MOD.IO DOWNLOAD LINKS */
 
 app.get("/api/modio/mod/:modId/files", async (req, res) => {
   try {
@@ -245,7 +478,7 @@ app.get("/api/modio/mod/:modId/files", async (req, res) => {
   }
 });
 
-// MOD.IO GAME LOOKUP
+/* MOD.IO GAME LOOKUP */
 
 app.get("/api/modio/game", async (req, res) => {
   try {
@@ -272,10 +505,8 @@ app.get("/api/modio/game", async (req, res) => {
       throw new Error("Mod.io game lookup failed.");
     }
 
-    const games = data.data || [];
-
     res.json({
-      games: games.map(game => ({
+      games: (data.data || []).map(game => ({
         id: game.id,
         name: game.name
       }))
@@ -288,15 +519,7 @@ app.get("/api/modio/game", async (req, res) => {
   }
 });
 
-// UNIVERSAL SEARCH ENGINE
-
-function cleanText(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+/* SEARCH ENGINE */
 
 function getWords(value) {
   return cleanText(value)
@@ -337,7 +560,8 @@ function wordSimilarity(a, b) {
   if (a === b) return 1;
 
   if (a.includes(b) || b.includes(a)) {
-    return Math.min(a.length, b.length) / Math.max(a.length, b.length);
+    return Math.min(a.length, b.length) /
+      Math.max(a.length, b.length);
   }
 
   const distance = editDistance(a, b);
@@ -459,7 +683,7 @@ function rankMods(mods, query) {
     .sort((a, b) => b.relevance - a.relevance);
 }
 
-// SEARCH API
+/* SEARCH API */
 
 app.get("/api/search", async (req, res) => {
   const query = String(req.query.q || "").trim();
@@ -522,13 +746,15 @@ app.get("/api/search", async (req, res) => {
   }
 
   const filteredResults = results.filter(mod =>
-    !isClearlyOutdated(mod) && !isNomadOnly(mod)
+    !isNomadOnly(mod) &&
+    !isClearlyOutdated(mod)
   );
 
   const rankedResults = rankMods(filteredResults, query);
 
   res.json({
     query,
+    targetGameVersion: TARGET_GAME_VERSION,
     count: rankedResults.length,
     mods: rankedResults,
     errors
