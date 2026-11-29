@@ -192,18 +192,16 @@ app.get("/api/search", async (req, res) => {
   }
 
   if (source === "all" || source === "nexus") {
-    if (!process.env.NEXUS_API_KEY) {
-      errors.push({
-        source: "Nexus Mods",
-        message: "Nexus API key has not been configured."
-      });
-    } else {
-      errors.push({
-        source: "Nexus Mods",
-        message: "Nexus search integration is not implemented yet."
-      });
-    }
+  try {
+    const mods = await searchNexus(query);
+    results.push(...mods);
+  } catch (error) {
+    errors.push({
+      source: "Nexus Mods",
+      message: error.message
+    });
   }
+}
 
   res.json({
     query,
