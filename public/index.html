@@ -1,28 +1,144 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#dce7ef">
-  <meta name="description" content="Discover Blade & Sorcery PCVR mods across Nexus Mods and Mod.io.">
-  <title>ModFinder — Blade & Sorcery</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111a26">
+  <meta name="description" content="Find and organize Blade & Sorcery PCVR mods.">
+  <title>Blade & Sorcery ModFinder</title>
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
-  <main class="starter">
-    <div class="brand-mark" aria-hidden="true">✦</div>
-    <p class="eyebrow">BLADE &amp; SORCERY · PCVR STEAM</p>
-    <h1>ModFinder</h1>
-    <p class="intro">Your mod discovery workstation is being assembled.</p>
-    <div class="status-card">
-      <span class="status-dot"></span>
-      <div>
-        <strong>Step 2 foundation installed</strong>
-        <p>The server is running. The search interface and provider integrations come next.</p>
-      </div>
-    </div>
-    <p class="small">Frosted Grey-Blue theme · Default appearance</p>
-  </main>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="ModFinder home">
+        <span class="brand-icon">⚔️</span>
+        <span>Mod<span class="brand-accent">Finder</span></span>
+      </a>
+
+      <nav class="top-nav">
+        <button class="nav-button active" id="searchTab">Discover</button>
+        <button class="nav-button" id="savedTab">Saved Mods</button>
+      </nav>
+
+      <button class="settings-button" id="settingsButton" aria-label="Settings">⚙</button>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">BLADE & SORCERY • PCVR</p>
+        <h1>Find your next <span>mod.</span></h1>
+        <p class="hero-description">
+          Search, discover, and save mods from across the community.
+        </p>
+
+        <form class="search-form" id="searchForm">
+          <span class="search-icon">⌕</span>
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Try weapons, gore, spells, armor..."
+            autocomplete="off"
+            aria-label="Search mods"
+          >
+          <button type="submit" id="searchButton">Search</button>
+        </form>
+
+        <div class="quick-searches">
+          <span>Popular:</span>
+          <button type="button" class="quick-search" data-query="Weapons">Weapons</button>
+          <button type="button" class="quick-search" data-query="Spells">Spells</button>
+          <button type="button" class="quick-search" data-query="Gore">Gore</button>
+        </div>
+      </section>
+
+      <section class="filter-section" id="filterSection">
+        <div class="section-heading">
+          <h2>Discover mods</h2>
+          <span class="platform-label">PCVR Steam</span>
+        </div>
+
+        <div class="filters">
+          <select id="sourceFilter" aria-label="Mod source">
+            <option value="all">All sources</option>
+            <option value="nexus">Nexus Mods</option>
+            <option value="modio">Mod.io</option>
+          </select>
+
+          <select id="sortFilter" aria-label="Sort results">
+            <option value="relevance">Most relevant</option>
+            <option value="popular">Most popular</option>
+            <option value="newest">Newest</option>
+          </select>
+
+          <select id="compatibilityFilter" aria-label="Compatibility">
+            <option value="all">All compatibility</option>
+            <option value="verified">Verified compatible</option>
+            <option value="unverified">Unverified</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="results-section" id="discoverView">
+        <div class="results-heading">
+          <div>
+            <h2>Mod results</h2>
+            <p id="resultsCount">Ready to discover something new?</p>
+          </div>
+          <span class="source-status" id="apiStatus">Checking sources...</span>
+        </div>
+
+        <div class="results-grid" id="resultsContainer">
+          <div class="empty-state">
+            <span class="empty-icon">⚔️</span>
+            <h3>Your next adventure starts here</h3>
+            <p>Search for a mod to explore the community's creations.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="saved-section hidden" id="savedView">
+        <div class="results-heading">
+          <div>
+            <h2>Saved mods</h2>
+            <p id="savedCount">Your personal mod collection.</p>
+          </div>
+          <button class="primary-button" id="openAllSavedButton">
+            Open all saved
+          </button>
+        </div>
+
+        <div class="results-grid" id="savedContainer">
+          <div class="empty-state">
+            <span class="empty-icon">☆</span>
+            <h3>No saved mods yet</h3>
+            <p>Save mods you like and they'll appear here.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section hidden" id="settingsView">
+        <h2>Settings</h2>
+        <p>Customize your ModFinder experience.</p>
+
+        <label for="themeSelect">Appearance</label>
+        <select id="themeSelect">
+          <option value="blue">Frosted Grey-Blue</option>
+          <option value="purple">Purple Galaxy</option>
+          <option value="mono">Black & White</option>
+        </select>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>ModFinder</span>
+      <span>Made for the Blade & Sorcery community</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <script src="/js/app.js" defer></script>
 </body>
 </html>
