@@ -123,10 +123,13 @@ function applyFilters() {
   }
 
   if (compatibility !== "all") {
-    filtered = filtered.filter(mod =>
-      String(mod.compatibility || "unverified").toLowerCase() === compatibility
-    );
-  }
+    filtered = filtered.filter(mod => {
+  const modSource = String(mod.source || "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+
+  return modSource.includes(source);
+});
 
   if (sort === "popular") {
     filtered.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
