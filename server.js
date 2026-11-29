@@ -46,14 +46,25 @@ function normalizeMod(mod, source) {
 function isClearlyOutdated(mod) {
   const text = `${mod.title} ${mod.description}`;
 
-  return /\bU\s?(11|12)(\.\d+)?\b/i.test(text);
+  return /\bU\s?(7|8|9|10|11|12)(?:\.\d+)?\b/i.test(text);
 }
 
 function isNomadOnly(mod) {
-  const text = `${mod.title} ${mod.description}`;
+  const title = cleanText(mod.title);
+  const text = cleanText(mod.description);
 
-  return /\b(nomad[- ]only|only for nomad|for nomad only)\b/i.test(text);
-}
+  const explicitlyNomadOnly =
+    /\b(nomad[- ]only|only for nomad|for nomad only)\b/i.test(text);
+
+  const titleSaysNomad = /\bnomad\b/i.test(title);
+
+  const alsoSupportsPC =
+    /\b(pcvr|pc only|pc version|pc and nomad|nomad and pcvr)\b/i.test(
+      `${title} ${text}`
+    );
+
+  return explicitlyNomadOnly ||
+    (titleSaysNomad && !alsoSupportsPC);
 async function searchNexus(query) {
   const apiKey = process.env.NEXUS_API_KEY;
 
@@ -257,33 +268,29 @@ function wordSimilarity(a, b) {
 function scoreMod(mod, query) {
   const title = cleanText(mod.title);
   const description = cleanText(mod.description);
-
-  const queryText = cleanText(query);
   const queryWords = [...new Set(getWords(query))];
 
-  // Ignore generic words when evaluating multi-word searches.
+  // Exclude mods that explicitly remove the requested feature.
+  const negativeTitle =
+    /\b(no|remove|removes|disable|disables|without|less)\b.{0,25}\b(gore|blood|bleeding)\b/i;
+
+  if (negativeTitle.test(title)) {
+    return 0;
+  }
+
   const genericWords = new Set([
-    "effects",
-    "effect",
-    "mod",
-    "mods",
-    "game",
-    "best",
-    "good",
-    "new",
-    "for",
-    "with",
-    "and",
-    "the"
+    "effects", "effect", "mod", "mods",
+    "game", "best", "good", "new",
+    "for", "with", "and", "the"
   ]);
 
-  let meaningfulWords = queryWords.filter(
+  const meaningfulWords = queryWords.filter(
     word => !genericWords.has(word)
   );
 
-  if (meaningfulWords.length === 0) {
-    meaningfulWords = queryWords;
-  }
+  const words = meaningfulWords.length
+    ? meaningfulWords
+    : queryWords;
 
   const titleWords = getWords(title);
   const descriptionWords = getWords(description);
@@ -291,10 +298,7 @@ function scoreMod(mod, query) {
   let score = 0;
   let matchedWords = 0;
 
-  if (title.includes(queryText)) score += 100;
-  if (description.includes(queryText)) score += 35;
-
-  for (const word of meaningfulWords) {
+  for (const word of words) {
     let bestTitle = 0;
     let bestDescription = 0;
 
@@ -312,34 +316,37 @@ function scoreMod(mod, query) {
       );
     }
 
-    const bestOverall = Math.max(bestTitle, bestDescription);
+    const best = Math.max(bestTitle, bestDescription);
 
-    if (bestOverall >= 0.75) {
+    // Stricter fuzzy matching prevents unrelated matches.
+    const threshold = word.length <= 3 ? 1 : 0.85;
+
+    if (best >= threshold) {
       matchedWords++;
     }
 
-    if (bestTitle >= 0.75) {
-      score += bestTitle * 35;
+    if (bestTitle >= threshold) {
+      score += bestTitle * 45;
     }
 
-    if (bestDescription >= 0.75) {
+    if (bestDescription >= threshold) {
       score += bestDescription * 8;
     }
   }
 
-  const coverage = matchedWords / meaningfulWords.length;
+  if (matchedWords === 0) return 0;
+
+  const coverage = matchedWords / words.length;
 
   score += coverage * 60;
 
-  if (meaningfulWords.length >= 2 && coverage < 0.5) {
+  if (words.length >= 2 && coverage < 0.5) {
     score *= 0.25;
   }
 
-  if (matchedWords === 0) {
-    return 0;
-  }
-
   return Math.round(score);
+}
+
 }
 function getSearchQueries(query) {
   const words = getWords(query);
