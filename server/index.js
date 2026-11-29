@@ -43,16 +43,19 @@ function normalizeMod(mod, source) {
   };
 }
 
+
 async function searchModio(query) {
   const apiKey = process.env.MODIO_API_KEY;
   const baseUrl = process.env.MODIO_API_BASE_URL;
   const gameId = process.env.MODIO_GAME_ID;
 
-  if (!apiKey || !baseUrl || !gameId) return [];
+  if (!apiKey || !baseUrl || !gameId) {
+    throw new Error("Mod.io settings are incomplete.");
+  }
 
+  const base = baseUrl.replace(/\/+$/, "");
   const url = new URL(
-    `/v1/games/${encodeURIComponent(gameId)}/mods`,
-    baseUrl
+    `${base}/games/${encodeURIComponent(gameId)}/mods`
   );
 
   url.searchParams.set("api_key", apiKey);
@@ -68,7 +71,16 @@ async function searchModio(query) {
 
   const data = await response.json();
 
-  return (data.data || []).map(mod => normalizeMod(mod, "Mod.io"));
+  return (data.data || []).map(mod => ({
+    id: `modio-${mod.id}`,
+    title: mod.name || "Untitled mod",
+    description: mod.summary || "",
+    source: "Mod.io",
+    url: mod.profile_url || "",
+    downloads: Number(mod.stats?.downloads_total || 0),
+    updatedAt: mod.date_updated || null,
+    compatibility: "unverified"
+  }));
 }
 
 app.get("/api/search", async (req, res) => {
