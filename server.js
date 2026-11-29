@@ -348,9 +348,7 @@ app.get("/api/search", async (req, res) => {
   const source = String(req.query.source || "all").toLowerCase();
 
   if (!query) {
-    return res.status(400).json({
-      error: "Enter a search term."
-    });
+    return res.status(400).json({ error: "Enter a search term." });
   }
 
   if (query.length > 120) {
@@ -409,51 +407,6 @@ app.get("/api/search", async (req, res) => {
     mods: rankedResults,
     errors
   });
-});
-  if (query.length > 120) {
-    return res.status(400).json({
-      error: "Search terms must be 120 characters or fewer."
-    });
-  }
-
-  const results = [];
-  const errors = [];
-
-  if (source === "all" || source === "modio") {
-    try {
-      const mods = await searchModio(query);
-      results.push(...mods);
-    } catch (error) {
-      errors.push({
-        source: "Mod.io",
-        message: error.message
-      });
-    }
-  }
-
-  if (source === "all" || source === "nexus") {
-  try {
-    const mods = await searchNexus(query);
-    results.push(...mods);
-  } catch (error) {
-    errors.push({
-      source: "Nexus Mods",
-      message: error.message
-    });
-  }
-}
-
-  const filteredResults = results.filter(mod =>
-  !isClearlyOutdated(mod) && !isNomadOnly(mod)
-);
-
-res.json({
-  query,
-  count: filteredResults.length,
-  mods: filteredResults,
-  errors
-});
-
 });
 
 module.exports = app;
