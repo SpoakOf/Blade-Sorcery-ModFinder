@@ -1,22 +1,44 @@
-
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 const STORAGE_KEY = "modfinder_saved_mods";
 const THEME_KEY = "modfinder_theme";
+const DOWNLOAD_KEY = "modfinder_downloads";
+const HISTORY_KEY = "modfinder_history";
 
 let currentMods = [];
 let currentQuery = "";
 
-function getSavedMods() {
+const themes = [
+  { value: "blue", label: "Frosted Grey-Blue" },
+  { value: "purple", label: "Purple Galaxy" },
+  { value: "emerald", label: "Emerald Green" },
+  { value: "sunkiss", label: "Sunkiss Orange" },
+  { value: "white", label: "Minimalist White" },
+  { value: "mono", label: "Black & White" }
+];
+
+function readStorage(key) {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    return JSON.parse(localStorage.getItem(key)) || [];
   } catch {
     return [];
   }
 }
 
-function saveSavedMods(mods) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(mods));
+function writeStorage(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function getSavedMods() {
+  return readStorage(STORAGE_KEY);
+}
+
+function getDownloads() {
+  return readStorage(DOWNLOAD_KEY);
+}
+
+function getHistory() {
+  return readStorage(HISTORY_KEY);
 }
 
 function toast(message) {
@@ -25,13 +47,14 @@ function toast(message) {
   element.classList.add("show");
 
   clearTimeout(toast.timer);
+
   toast.timer = setTimeout(() => {
     element.classList.remove("show");
   }, 2600);
 }
 
 function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -43,7 +66,9 @@ function escapeHTML(value) {
 function safeURL(value) {
   try {
     const url = new URL(value);
-    return ["https:", "http:"].includes(url.protocol) ? url.href : "";
+    return ["https:", "http:"].includes(url.protocol)
+      ? url.href
+      : "";
   } catch {
     return "";
   }
@@ -54,8 +79,49 @@ function getModId(mod) {
 }
 
 function isSaved(mod) {
-  return getSavedMods().some(item => getModId(item) === getModId(mod));
+  return getSavedMods().some(
+    item => getModId(item) === getModId(mod)
+  );
 }
+
+/* NAVIGATION */
+
+function showView(view) {
+  const views = {
+    discover: "discoverView",
+    saved: "savedView",
+    downloads: "downloadsView",
+    history: "historyView",
+    settings: "settingsView"
+  };
+
+  Object.entries(views).forEach(([name, id]) => {
+    $(id).classList.toggle("hidden", name !== view);
+  });
+
+  $("filterSection").classList.toggle(
+    "hidden",
+    view !== "discover"
+  );
+
+  const buttons = {
+    discover: "searchTab",
+    saved: "savedTab",
+    downloads: "downloadsTab",
+    history: "historyTab",
+    settings: "settingsButton"
+  };
+
+  Object.entries(buttons).forEach(([name, id]) => {
+    $(id).classList.toggle("active", name === view);
+  });
+
+  if (view === "saved") renderSaved();
+  if (view === "downloads") renderDownloads();
+  if (view === "history") renderHistory();
+}
+
+/* MOD CARDS */
 
 function renderMods(mods, container, savedMode = false) {
   if (!mods.length) {
@@ -71,17 +137,25 @@ function renderMods(mods, container, savedMode = false) {
   }
 
   container.innerHTML = mods.map(mod => {
+    const id = escapeHTML(getModId(mod));
     const title = escapeHTML(mod.title || mod.name || "Untitled mod");
+
     const description = escapeHTML(
       mod.description || "No description provided."
     );
+
     const source = escapeHTML(mod.source || "Unknown source");
-    const compatibility = String(mod.compatibility || "unverified").toLowerCase();
-    const compatibleLabel = compatibility === "verified"
-      ? "Verified compatible"
-      : compatibility === "incompatible"
-        ? "Incompatible"
-        : "Unverified";
+
+    const compatibility = String(
+      mod.compatibility || "unverified"
+    ).toLowerCase();
+
+    const compatibleLabel =
+      compatibility === "verified"
+        ? "Verified compatible"
+        : compatibility === "incompatible"
+          ? "Incompatible"
+          : "Unverified";
 
     const url = safeURL(mod.url || mod.link);
     const saved = isSaved(mod);
@@ -89,25 +163,50 @@ function renderMods(mods, container, savedMode = false) {
     return `
       <article class="mod-card">
         <h3>${title}</h3>
+
         <p>${description}</p>
+
         <div class="mod-meta">
           <span class="mod-tag">${source}</span>
-          <span class="mod-tag">${escapeHTML(compatibleLabel)}</span>
+          <span class="mod-tag">
+            ${escapeHTML(compatibleLabel)}
+          </span>
+
           ${mod.downloads != null
-            ? `<span class="mod-tag">${escapeHTML(mod.downloads)} downloads</span>`
+            ? `<span class="mod-tag">
+                ${escapeHTML(mod.downloads)} downloads
+              </span>`
             : ""}
         </div>
+
         <div class="mod-actions">
-          <button type="button" data-action="save" data-id="${escapeHTML(getModId(mod))}">
+          <button
+            type="button"
+            data-action="save"
+            data-id="${id}">
             ${saved ? "★ Saved" : "☆ Save"}
           </button>
+
           ${url
-            ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">View mod ↗</a>`
+            ? `<button
+                type="button"
+                data-action="download"
+                data-id="${id}">
+                ↓ Download
+              </button>
+              <a
+                href="${escapeHTML(url)}"
+                target="_blank"
+                rel="noopener noreferrer">
+                View Mod ↗
+              </a>`
             : `<span class="mod-tag">Link unavailable</span>`}
         </div>
       </article>`;
   }).join("");
 }
+
+/* SEARCH AND FILTERS */
 
 function applyFilters() {
   const source = $("sourceFilter").value;
@@ -128,19 +227,27 @@ function applyFilters() {
 
   if (compatibility !== "all") {
     filtered = filtered.filter(mod =>
-      String(mod.compatibility || "unverified").toLowerCase() === compatibility
+      String(mod.compatibility || "unverified").toLowerCase()
+      === compatibility
     );
   }
 
   if (sort === "popular") {
-    filtered.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
-  } else if (sort === "newest") {
-    filtered.sort((a, b) =>
-      new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
+    filtered.sort(
+      (a, b) => (b.downloads || 0) - (a.downloads || 0)
+    );
+  }
+
+  if (sort === "newest") {
+    filtered.sort(
+      (a, b) =>
+        new Date(b.updatedAt || 0) -
+        new Date(a.updatedAt || 0)
     );
   }
 
   renderMods(filtered, $("resultsContainer"));
+
   $("resultsCount").textContent =
     `${filtered.length} result${filtered.length === 1 ? "" : "s"}`;
 }
@@ -156,7 +263,9 @@ async function searchMods(query) {
   $("searchInput").value = currentQuery;
   $("searchButton").disabled = true;
   $("searchButton").textContent = "Searching...";
+
   $("resultsCount").textContent = "Searching mod sources...";
+
   $("resultsContainer").innerHTML = `
     <div class="empty-state">
       <h3>Searching...</h3>
@@ -174,8 +283,9 @@ async function searchMods(query) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      throw new Error(data.error || data.message ||
-        "The search service is not connected yet.");
+      throw new Error(
+        data.error || data.message || "Search service unavailable."
+      );
     }
 
     currentMods = Array.isArray(data)
@@ -191,24 +301,30 @@ async function searchMods(query) {
     if (!currentMods.length) {
       $("resultsCount").textContent = "No matching mods returned.";
     }
+
   } catch (error) {
     currentMods = [];
+
     $("resultsCount").textContent = "Search service unavailable";
+
     $("resultsContainer").innerHTML = `
       <div class="empty-state">
         <span class="empty-icon">⚙️</span>
-        <h3>Search isn't connected yet</h3>
+        <h3>Search unavailable</h3>
         <p>${escapeHTML(error.message)}</p>
-        <p>We're building the Nexus Mods and Mod.io connections next.</p>
       </div>`;
+
   } finally {
     $("searchButton").disabled = false;
     $("searchButton").textContent = "Search";
   }
 }
 
+/* SAVED MODS */
+
 function renderSaved() {
   const saved = getSavedMods();
+
   $("savedCount").textContent =
     `${saved.length} saved mod${saved.length === 1 ? "" : "s"}`;
 
@@ -217,11 +333,16 @@ function renderSaved() {
 
 function toggleSaved(id) {
   const saved = getSavedMods();
-  const mod = currentMods.find(item => getModId(item) === id);
+
+  const mod =
+    currentMods.find(item => getModId(item) === id) ||
+    saved.find(item => getModId(item) === id);
 
   if (!mod) return;
 
-  const index = saved.findIndex(item => getModId(item) === id);
+  const index = saved.findIndex(
+    item => getModId(item) === id
+  );
 
   if (index >= 0) {
     saved.splice(index, 1);
@@ -231,51 +352,187 @@ function toggleSaved(id) {
     toast("Mod saved!");
   }
 
-  saveSavedMods(saved);
+  writeStorage(STORAGE_KEY, saved);
+
   applyFilters();
   renderSaved();
 }
 
-function showView(view) {
-  $("discoverView").classList.toggle("hidden", view !== "discover");
-  $("filterSection").classList.toggle("hidden", view !== "discover");
-  $("savedView").classList.toggle("hidden", view !== "saved");
-  $("settingsView").classList.toggle("hidden", view !== "settings");
+/* DOWNLOAD MANAGER */
 
-  $("searchTab").classList.toggle("active", view === "discover");
-  $("savedTab").classList.toggle("active", view === "saved");
+function addDownload(mod) {
+  const url = safeURL(mod.url || mod.link);
 
-  if (view === "saved") renderSaved();
+  if (!url) {
+    toast("No mod link available.");
+    return;
+  }
+
+  const downloads = getDownloads();
+  const history = getHistory();
+
+  const entry = {
+    id: getModId(mod),
+    title: mod.title || mod.name || "Untitled mod",
+    source: mod.source || "Unknown source",
+    url,
+    status: "Opened source page",
+    date: new Date().toISOString()
+  };
+
+  downloads.unshift(entry);
+  history.unshift(entry);
+
+  writeStorage(DOWNLOAD_KEY, downloads.slice(0, 100));
+  writeStorage(HISTORY_KEY, history.slice(0, 200));
+
+  window.open(url, "_blank", "noopener,noreferrer");
+
+  updateDownloadCounts();
+  toast("Mod page opened. Follow its download instructions.");
 }
 
-$("searchForm").addEventListener("submit", event => {
-  event.preventDefault();
-  searchMods($("searchInput").value);
-});
+function renderDownloads() {
+  const downloads = getDownloads();
+  const container = $("downloadContainer");
 
-document.querySelectorAll(".quick-search").forEach(button => {
-  button.addEventListener("click", () => {
-    searchMods(button.dataset.query);
+  if (!downloads.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <span class="empty-icon">↓</span>
+        <h3>No downloads yet</h3>
+        <p>Find a mod and use its Download button.</p>
+      </div>`;
+
+    updateDownloadCounts();
+    return;
+  }
+
+  container.innerHTML = downloads.map(item => `
+    <article class="mod-card">
+      <h3>${escapeHTML(item.title)}</h3>
+      <p>${escapeHTML(item.source)}</p>
+
+      <div class="mod-meta">
+        <span class="mod-tag">
+          ${escapeHTML(item.status)}
+        </span>
+      </div>
+
+      <div class="mod-actions">
+        <a
+          href="${escapeHTML(safeURL(item.url))}"
+          target="_blank"
+          rel="noopener noreferrer">
+          Open Mod Page ↗
+        </a>
+      </div>
+    </article>
+  `).join("");
+
+  updateDownloadCounts();
+}
+
+function renderHistory() {
+  const history = getHistory();
+  const container = $("historyContainer");
+
+  if (!history.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <span class="empty-icon">◷</span>
+        <h3>No download history</h3>
+        <p>Your opened mod download pages will appear here.</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = history.map(item => `
+    <article class="mod-card">
+      <h3>${escapeHTML(item.title)}</h3>
+      <p>${escapeHTML(item.source)}</p>
+
+      <div class="mod-meta">
+        <span class="mod-tag">
+          ${escapeHTML(item.status)}
+        </span>
+        <span class="mod-tag">
+          ${escapeHTML(new Date(item.date).toLocaleString())}
+        </span>
+      </div>
+
+      <div class="mod-actions">
+        <a
+          href="${escapeHTML(safeURL(item.url))}"
+          target="_blank"
+          rel="noopener noreferrer">
+          Open Mod Page ↗
+        </a>
+      </div>
+    </article>
+  `).join("");
+}
+
+function updateDownloadCounts() {
+  const downloads = getDownloads();
+
+  $("queuedCount").textContent = downloads.filter(
+    item => item.status === "Queued"
+  ).length;
+
+  $("completedCount").textContent = downloads.filter(
+    item => item.status === "Completed"
+  ).length;
+
+  $("failedCount").textContent = downloads.filter(
+    item => item.status === "Failed"
+  ).length;
+}
+
+/* THEMES */
+
+function setupThemes() {
+  const select = $("themeSelect");
+
+  select.innerHTML = themes.map(theme => `
+    <option value="${theme.value}">
+      ${theme.label}
+    </option>
+  `).join("");
+
+  const savedTheme = localStorage.getItem(THEME_KEY) || "blue";
+
+  select.value = savedTheme;
+  applyTheme(savedTheme);
+
+  select.addEventListener("change", event => {
+    applyTheme(event.target.value);
+    toast("Theme updated!");
   });
-});
+}
 
-$("searchTab").addEventListener("click", () => showView("discover"));
-$("savedTab").addEventListener("click", () => showView("saved"));
-$("settingsButton").addEventListener("click", () => showView("settings"));
+function applyTheme(theme) {
+  const validTheme = themes.some(
+    item => item.value === theme
+  ) ? theme : "blue";
 
-["sourceFilter", "sortFilter", "compatibilityFilter"].forEach(id => {
-  $(id).addEventListener("change", () => {
-    if (currentQuery) searchMods(currentQuery);
-    else applyFilters();
-  });
-});
+  document.body.classList.remove(
+    "theme-blue",
+    "theme-purple",
+    "theme-emerald",
+    "theme-sunkiss",
+    "theme-white",
+    "theme-mono"
+  );
 
-document.addEventListener("click", event => {
-  const button = event.target.closest('[data-action="save"]');
-  if (!button) return;
+  document.body.classList.add(`theme-${validTheme}`);
 
-  toggleSaved(button.dataset.id);
-});
+  $("themeSelect").value = validTheme;
+
+  localStorage.setItem(THEME_KEY, validTheme);
+}
+
+/* OPEN ALL SAVED MODS */
 
 $("openAllSavedButton").addEventListener("click", () => {
   const links = getSavedMods()
@@ -291,46 +548,102 @@ $("openAllSavedButton").addEventListener("click", () => {
 
   links.forEach(url => {
     const tab = window.open(url, "_blank");
+
     if (tab) opened++;
   });
 
-  if (opened < links.length) {
-    toast(`Opened ${opened} of ${links.length}. Your browser may have blocked some tabs.`);
-  } else {
-    toast(`Opened ${opened} saved mod links.`);
+  toast(
+    `Opened ${opened} of ${links.length} links.`
+  );
+});
+
+/* EVENT LISTENERS */
+
+$("searchForm").addEventListener("submit", event => {
+  event.preventDefault();
+  searchMods($("searchInput").value);
+});
+
+document.querySelectorAll(".quick-search").forEach(button => {
+  button.addEventListener("click", () => {
+    searchMods(button.dataset.query);
+  });
+});
+
+$("searchTab").addEventListener(
+  "click", () => showView("discover")
+);
+
+$("savedTab").addEventListener(
+  "click", () => showView("saved")
+);
+
+$("downloadsTab").addEventListener(
+  "click", () => showView("downloads")
+);
+
+$("historyTab").addEventListener(
+  "click", () => showView("history")
+);
+
+$("settingsButton").addEventListener(
+  "click", () => showView("settings")
+);
+
+["sourceFilter", "sortFilter", "compatibilityFilter"].forEach(id => {
+  $(id).addEventListener("change", () => {
+    if (currentQuery) {
+      searchMods(currentQuery);
+    } else {
+      applyFilters();
+    }
+  });
+});
+
+document.addEventListener("click", event => {
+  const saveButton = event.target.closest('[data-action="save"]');
+
+  if (saveButton) {
+    toggleSaved(saveButton.dataset.id);
+    return;
+  }
+
+  const downloadButton = event.target.closest(
+    '[data-action="download"]'
+  );
+
+  if (downloadButton) {
+    const mod =
+      currentMods.find(
+        item => getModId(item) === downloadButton.dataset.id
+      ) ||
+      getSavedMods().find(
+        item => getModId(item) === downloadButton.dataset.id
+      );
+
+    if (mod) addDownload(mod);
   }
 });
 
-$("themeSelect").addEventListener("change", event => {
-  const theme = event.target.value;
-  document.body.classList.remove("theme-purple", "theme-mono");
-
-  if (theme === "purple") document.body.classList.add("theme-purple");
-  if (theme === "mono") document.body.classList.add("theme-mono");
-
-  localStorage.setItem(THEME_KEY, theme);
-  toast("Theme updated!");
-});
-
-function loadTheme() {
-  const theme = localStorage.getItem(THEME_KEY) || "blue";
-  $("themeSelect").value = theme;
-
-  if (theme === "purple") document.body.classList.add("theme-purple");
-  if (theme === "mono") document.body.classList.add("theme-mono");
-}
+/* API STATUS */
 
 async function checkAPI() {
   try {
     const response = await fetch("/api/health");
+
     if (!response.ok) throw new Error("Offline");
 
     $("apiStatus").textContent = "Server online";
+
   } catch {
     $("apiStatus").textContent = "Server unavailable";
   }
 }
 
-loadTheme();
+/* STARTUP */
+
+setupThemes();
 renderSaved();
+renderDownloads();
+renderHistory();
 checkAPI();
