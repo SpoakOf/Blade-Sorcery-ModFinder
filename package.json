@@ -1,12 +1,12 @@
+
 {
   "name": "blade-and-sorcery-modfinder",
   "version": "1.0.0",
   "private": true,
   "description": "A web-based Blade & Sorcery PCVR mod discovery app.",
-  "type": "module",
   "scripts": {
-    "dev": "node --watch server/index.js",
-    "start": "node server/index.js"
+    "dev": "node server.js",
+    "start": "node server.js"
   },
   "engines": {
     "node": ">=20"
