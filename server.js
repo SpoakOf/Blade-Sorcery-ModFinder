@@ -22,10 +22,11 @@ app.get("/api/health", (req, res) => {
     status: "online",
     services: {
       nexus: Boolean(process.env.NEXUS_API_KEY),
-      modio: {apiKey: Boolean(process.env.MODIO_API_KEY),
-  baseUrl: Boolean(process.env.MODIO_API_BASE_URL),
-  gameId: Boolean(process.env.MODIO_GAME_ID)
-}
+      modio: {
+        apiKey: Boolean(process.env.MODIO_API_KEY),
+        baseUrl: Boolean(process.env.MODIO_API_BASE_URL),
+        gameId: Boolean(process.env.MODIO_GAME_ID)
+      }
     },
     targetVersion: process.env.TARGET_GAME_VERSION || "Not configured"
   });
@@ -43,6 +44,7 @@ function normalizeMod(mod, source) {
     compatibility: "unverified"
   };
 }
+
 function isClearlyOutdated(mod) {
   const text = `${mod.title} ${mod.description}`;
 
@@ -65,6 +67,8 @@ function isNomadOnly(mod) {
 
   return explicitlyNomadOnly ||
     (titleSaysNomad && !alsoSupportsPC);
+}
+
 async function searchNexus(query) {
   const apiKey = process.env.NEXUS_API_KEY;
 
@@ -213,6 +217,7 @@ app.get("/api/modio/game", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
 // UNIVERSAL SEARCH ENGINE
 
 function cleanText(value) {
@@ -270,7 +275,6 @@ function scoreMod(mod, query) {
   const description = cleanText(mod.description);
   const queryWords = [...new Set(getWords(query))];
 
-  // Exclude mods that explicitly remove the requested feature.
   const negativeTitle =
     /\b(no|remove|removes|disable|disables|without|less)\b.{0,25}\b(gore|blood|bleeding)\b/i;
 
@@ -317,8 +321,6 @@ function scoreMod(mod, query) {
     }
 
     const best = Math.max(bestTitle, bestDescription);
-
-    // Stricter fuzzy matching prevents unrelated matches.
     const threshold = word.length <= 3 ? 1 : 0.85;
 
     if (best >= threshold) {
@@ -347,11 +349,8 @@ function scoreMod(mod, query) {
   return Math.round(score);
 }
 
-}
 function getSearchQueries(query) {
   const words = getWords(query);
-
-  // Search the full phrase and up to three individual terms.
   const queries = [query];
 
   for (const word of words.slice(0, 3)) {
@@ -390,7 +389,9 @@ app.get("/api/search", async (req, res) => {
   const source = String(req.query.source || "all").toLowerCase();
 
   if (!query) {
-    return res.status(400).json({ error: "Enter a search term." });
+    return res.status(400).json({
+      error: "Enter a search term."
+    });
   }
 
   if (query.length > 120) {
