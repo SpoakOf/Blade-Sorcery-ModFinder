@@ -1,47 +1,133 @@
-import "dotenv/config";
-import express from "express";
-import cors from "cors";
-import helmet from "helmet";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const projectRoot = path.resolve(__dirname, "..");
+require("dotenv").config();
+
+const express = require("express");
+const cors = require("cors");
+const helmet = require("helmet");
+const path = require("path");
+
 const app = express();
+const PORT = process.env.PORT || 3000;
 
 app.use(helmet({
-  contentSecurityPolicy: false // Tighten this when the final frontend is implemented.
+  contentSecurityPolicy: false
 }));
+
 app.use(cors());
-app.use(express.json({ limit: "1mb" }));
-app.use(express.static(path.join(projectRoot, "public")));
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "../public")));
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", (req, res) => {
   res.json({
-    ok: true,
-    app: "Blade & Sorcery ModFinder",
-    status: "starter",
-    providers: {
+    status: "online",
+    services: {
       nexus: Boolean(process.env.NEXUS_API_KEY),
-      modio: Boolean(process.env.MODIO_API_KEY)
+      modio: Boolean(process.env.MODIO_API_KEY &&
+        process.env.MODIO_API_BASE_URL &&
+        process.env.MODIO_GAME_ID)
     },
-    targetGameVersion: process.env.TARGET_GAME_VERSION || null
+    targetVersion: process.env.TARGET_GAME_VERSION || "Not configured"
   });
 });
 
-app.get("/api/search", (_req, res) => {
-  res.status(501).json({
-    error: "Search is not implemented yet.",
-    nextStep: "Provider integrations and search engine are added in later steps."
+function normalizeMod(mod, source) {
+  return {
+    id: `${source}-${mod.mod_id || mod.id}`,
+    title: mod.name || mod.title || "Untitled mod",
+    description: mod.summary || mod.description || "",
+    source,
+    url: mod.url || mod.profile_url || "",
+    downloads: Number(mod.downloads || mod.total_downloads || 0),
+    updatedAt: mod.updated_at || mod.date_updated || null,
+    compatibility: "unverified"
+  };
+}
+
+async function searchModio(query) {
+  const apiKey = process.env.MODIO_API_KEY;
+  const baseUrl = process.env.MODIO_API_BASE_URL;
+  const gameId = process.env.MODIO_GAME_ID;
+
+  if (!apiKey || !baseUrl || !gameId) return [];
+
+  const url = new URL(
+    `/v1/games/${encodeURIComponent(gameId)}/mods`,
+    baseUrl
+  );
+
+  url.searchParams.set("api_key", apiKey);
+  url.searchParams.set("_q", query);
+  url.searchParams.set("_limit", "50");
+  url.searchParams.set("_sort", "-popular");
+
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    throw new Error(`Mod.io returned HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  return (data.data || []).map(mod => normalizeMod(mod, "Mod.io"));
+}
+
+app.get("/api/search", async (req, res) => {
+  const query = String(req.query.q || "").trim();
+  const source = String(req.query.source || "all").toLowerCase();
+
+  if (!query) {
+    return res.status(400).json({
+      error: "Enter a search term."
+    });
+  }
+
+  if (query.length > 120) {
+    return res.status(400).json({
+      error: "Search terms must be 120 characters or fewer."
+    });
+  }
+
+  const results = [];
+  const errors = [];
+
+  if (source === "all" || source === "modio") {
+    try {
+      const mods = await searchModio(query);
+      results.push(...mods);
+    } catch (error) {
+      errors.push({
+        source: "Mod.io",
+        message: error.message
+      });
+    }
+  }
+
+  if (source === "all" || source === "nexus") {
+    if (!process.env.NEXUS_API_KEY) {
+      errors.push({
+        source: "Nexus Mods",
+        message: "Nexus API key has not been configured."
+      });
+    } else {
+      errors.push({
+        source: "Nexus Mods",
+        message: "Nexus search integration is not implemented yet."
+      });
+    }
+  }
+
+  res.json({
+    query,
+    count: results.length,
+    mods: results,
+    errors
   });
 });
 
-app.get("*", (_req, res) => {
-  res.sendFile(path.join(projectRoot, "public", "index.html"));
+app.get("*", (req, res) => {
+  res.sendFile(path.join(__dirname, "../public/index.html"));
 });
 
-const port = Number(process.env.PORT || 3000);
-app.listen(port, () => {
-  console.log(`ModFinder starter running at http://localhost:${port}`);
+app.listen(PORT, () => {
+  console.log(`ModFinder running on port ${PORT}`);
 });
