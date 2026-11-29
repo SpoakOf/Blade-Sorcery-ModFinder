@@ -332,10 +332,14 @@ function rankMods(mods, query) {
     const key = mod.id || mod.url || mod.title;
 
     if (!unique.has(key)) {
-      unique.set(key, {
-        ...mod,
-        relevance: scoreMod(mod, query)
-      });
+      const relevance = scoreMod(mod, query);
+
+      if (relevance >= 15) {
+        unique.set(key, {
+          ...mod,
+          relevance
+        });
+      }
     }
   }
 
