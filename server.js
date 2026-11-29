@@ -256,3 +256,5 @@ res.json({
   mods: filteredResults,
   errors
 });
+
+module.exports = app;
