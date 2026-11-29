@@ -257,13 +257,36 @@ function wordSimilarity(a, b) {
 function scoreMod(mod, query) {
   const title = cleanText(mod.title);
   const description = cleanText(mod.description);
-  const fullText = `${title} ${description}`;
 
   const queryText = cleanText(query);
   const queryWords = [...new Set(getWords(query))];
+
+  // Ignore generic words when evaluating multi-word searches.
+  const genericWords = new Set([
+    "effects",
+    "effect",
+    "mod",
+    "mods",
+    "game",
+    "best",
+    "good",
+    "new",
+    "for",
+    "with",
+    "and",
+    "the"
+  ]);
+
+  let meaningfulWords = queryWords.filter(
+    word => !genericWords.has(word)
+  );
+
+  if (meaningfulWords.length === 0) {
+    meaningfulWords = queryWords;
+  }
+
   const titleWords = getWords(title);
   const descriptionWords = getWords(description);
-  const allWords = getWords(fullText);
 
   let score = 0;
   let matchedWords = 0;
@@ -271,22 +294,25 @@ function scoreMod(mod, query) {
   if (title.includes(queryText)) score += 100;
   if (description.includes(queryText)) score += 35;
 
-  for (const word of queryWords) {
+  for (const word of meaningfulWords) {
     let bestTitle = 0;
     let bestDescription = 0;
-    let bestOverall = 0;
 
     for (const candidate of titleWords) {
-      const similarity = wordSimilarity(word, candidate);
-      bestTitle = Math.max(bestTitle, similarity);
-      bestOverall = Math.max(bestOverall, similarity);
+      bestTitle = Math.max(
+        bestTitle,
+        wordSimilarity(word, candidate)
+      );
     }
 
     for (const candidate of descriptionWords) {
-      const similarity = wordSimilarity(word, candidate);
-      bestDescription = Math.max(bestDescription, similarity);
-      bestOverall = Math.max(bestOverall, similarity);
+      bestDescription = Math.max(
+        bestDescription,
+        wordSimilarity(word, candidate)
+      );
     }
+
+    const bestOverall = Math.max(bestTitle, bestDescription);
 
     if (bestOverall >= 0.75) {
       matchedWords++;
@@ -301,19 +327,20 @@ function scoreMod(mod, query) {
     }
   }
 
-  const coverage = matchedWords / Math.max(queryWords.length, 1);
+  const coverage = matchedWords / meaningfulWords.length;
 
   score += coverage * 60;
 
-  if (queryWords.length >= 2 && coverage < 0.5) {
+  if (meaningfulWords.length >= 2 && coverage < 0.5) {
     score *= 0.25;
-  } else if (queryWords.length >= 3 && coverage < 0.75) {
-    score *= 0.6;
+  }
+
+  if (matchedWords === 0) {
+    return 0;
   }
 
   return Math.round(score);
 }
-
 function getSearchQueries(query) {
   const words = getWords(query);
 
