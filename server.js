@@ -22,9 +22,10 @@ app.get("/api/health", (req, res) => {
     status: "online",
     services: {
       nexus: Boolean(process.env.NEXUS_API_KEY),
-      modio: Boolean(process.env.MODIO_API_KEY &&
-        process.env.MODIO_API_BASE_URL &&
-        process.env.MODIO_GAME_ID)
+      modio: {apiKey: Boolean(process.env.MODIO_API_KEY),
+  baseUrl: Boolean(process.env.MODIO_API_BASE_URL),
+  gameId: Boolean(process.env.MODIO_GAME_ID)
+}
     },
     targetVersion: process.env.TARGET_GAME_VERSION || "Not configured"
   });
