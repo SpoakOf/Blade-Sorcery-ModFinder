@@ -145,19 +145,6 @@ function applyFilters() {
     `${filtered.length} result${filtered.length === 1 ? "" : "s"}`;
 }
 
-  if (sort === "popular") {
-    filtered.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
-  } else if (sort === "newest") {
-    filtered.sort((a, b) =>
-      new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)
-    );
-  }
-
-  renderMods(filtered, $("resultsContainer"));
-  $("resultsCount").textContent =
-    `${filtered.length} result${filtered.length === 1 ? "" : "s"}`;
-}
-
 async function searchMods(query) {
   currentQuery = query.trim();
 
